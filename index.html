@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Daily Habit &amp; Weight Tracker</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: #f4f6f8; color: #1f2937; line-height: 1.5;
+    max-width: 640px; margin: 0 auto; padding: 20px 16px 48px;
+  }
+  h1 { font-size: 1.5rem; margin-bottom: 4px; }
+  .sub { color: #6b7280; font-size: 0.9rem; margin-bottom: 20px; }
+  .card {
+    background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
+    padding: 16px; margin-bottom: 16px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  }
+  .card h2 { font-size: 1.05rem; margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+  label { font-size: 0.8rem; color: #6b7280; display: block; margin-bottom: 4px; }
+  input[type="date"], input[type="number"] {
+    padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 8px;
+    font-size: 1rem; width: 100%;
+  }
+  .field { flex: 1; min-width: 120px; }
+  button {
+    padding: 10px 16px; border: none; border-radius: 8px;
+    background: #2563eb; color: #fff; font-size: 0.95rem; cursor: pointer;
+  }
+  button:hover { background: #1d4ed8; }
+  button.ghost { background: #eef2f7; color: #374151; }
+  button.ghost:hover { background: #e5e7eb; }
+  button.danger { background: #fff; color: #dc2626; padding: 4px 8px; font-size: 0.8rem; border: 1px solid #fecaca; }
+  button.danger:hover { background: #fef2f2; }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; }
+  .stat { flex: 1; min-width: 120px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; }
+  .stat .v { font-size: 1.3rem; font-weight: 700; }
+  .stat .k { font-size: 0.78rem; color: #6b7280; }
+  .habit {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 4px; border-bottom: 1px solid #f3f4f6; cursor: pointer;
+  }
+  .habit:last-child { border-bottom: none; }
+  .habit input { width: 20px; height: 20px; accent-color: #2563eb; cursor: pointer; }
+  .habit .name { font-weight: 600; }
+  .habit .desc { font-size: 0.82rem; color: #6b7280; }
+  .habit.done .name { color: #16a34a; }
+  .streak { font-size: 0.85rem; color: #6b7280; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+  th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid #f3f4f6; }
+  th { color: #6b7280; font-size: 0.8rem; font-weight: 600; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .empty { color: #9ca3af; font-size: 0.9rem; padding: 8px 0; }
+  #chart { width: 100%; height: 160px; display: block; }
+  .hint { font-size: 0.8rem; color: #9ca3af; margin-top: 8px; }
+  .footer { text-align: center; color: #9ca3af; font-size: 0.8rem; margin-top: 24px; }
+</style>
+</head>
+<body>
+  <h1>Daily Habit &amp; Weight Tracker</h1>
+  <p class="sub">Log your weight, tick off today's habits, and watch the trend. Data stays in your browser (localStorage).</p>
+
+  <div class="card">
+    <h2>Today's habits</h2>
+    <div id="habits"></div>
+    <p class="streak" id="streak"></p>
+  </div>
+
+  <div class="card">
+    <h2>Log weight</h2>
+    <div class="row">
+      <div class="field">
+        <label for="wdate">Date</label>
+        <input type="date" id="wdate">
+      </div>
+      <div class="field">
+        <label for="wkg">Weight (kg)</label>
+        <input type="number" id="wkg" step="0.05" min="20" max="200" placeholder="e.g. 50.2">
+      </div>
+      <button id="addBtn">Add</button>
+    </div>
+    <p class="hint">Logging the same date twice updates that day's entry.</p>
+  </div>
+
+  <div class="card">
+    <h2>Overview</h2>
+    <div class="stats">
+      <div class="stat"><div class="v" id="statLatest">—</div><div class="k">Latest weight</div></div>
+      <div class="stat"><div class="v" id="statChange">—</div><div class="k">Change (7 days)</div></div>
+      <div class="stat"><div class="v" id="statCount">0</div><div class="k">Entries logged</div></div>
+    </div>
+    <div style="margin-top: 14px;">
+      <canvas id="chart" width="600" height="160"></canvas>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>History</h2>
+    <div id="history"></div>
+    <div style="margin-top: 12px;">
+      <button class="ghost" id="clearBtn">Clear all data</button>
+    </div>
+  </div>
+
+  <p class="footer">Built as a mini app with Grok Build — MLH Global Hack Week: Open Source Week, Challenge 1.</p>
+
+<script>
+(function () {
+  "use strict";
+  var LS_WEIGHTS = "habitTracker.weights.v1";
+  var LS_HABITS = "habitTracker.habits.v1";
+
+  var HABITS = [
+    { id: "baduanjin", name: "Baduanjin", desc: "Morning eight-section brocade" },
+    { id: "strength", name: "Strength training", desc: "Evening session (3x per week)" },
+    { id: "protein", name: "Protein 80–100 g", desc: "Daily protein target" },
+    { id: "creatine", name: "Creatine 3–5 g", desc: "Daily creatine" }
+  ];
+
+  function todayStr() {
+    var d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function loadJSON(key, fallback) {
+    try {
+      var v = JSON.parse(localStorage.getItem(key));
+      return v == null ? fallback : v;
+    } catch (e) { return fallback; }
+  }
+  function saveJSON(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+  }
+
+  // ---- weights: [{date: "YYYY-MM-DD", kg: number}] ----
+  function getWeights() {
+    var w = loadJSON(LS_WEIGHTS, []);
+    w.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    return w;
+  }
+  function setWeights(w) { saveJSON(LS_WEIGHTS, w); }
+
+  // ---- habits: {"YYYY-MM-DD": {"baduanjin": true, ...}} ----
+  function getHabits() { return loadJSON(LS_HABITS, {}); }
+  function setHabits(h) { saveJSON(LS_HABITS, h); }
+
+  // ---- habits UI ----
+  function renderHabits() {
+    var box = document.getElementById("habits");
+    var all = getHabits();
+    var today = todayStr();
+    var t = all[today] || {};
+    box.innerHTML = "";
+    HABITS.forEach(function (h) {
+      var label = document.createElement("label");
+      label.className = "habit" + (t[h.id] ? " done" : "");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!t[h.id];
+      cb.addEventListener("change", function () {
+        var cur = getHabits();
+        if (!cur[today]) cur[today] = {};
+        cur[today][h.id] = cb.checked;
+        setHabits(cur);
+        renderHabits();
+      });
+      var txt = document.createElement("span");
+      var name = document.createElement("span");
+      name.className = "name";
+      name.textContent = h.name;
+      var desc = document.createElement("span");
+      desc.className = "desc";
+      desc.textContent = " — " + h.desc;
+      txt.appendChild(name);
+      txt.appendChild(desc);
+      label.appendChild(cb);
+      label.appendChild(txt);
+      box.appendChild(label);
+    });
+    // streak: consecutive days (ending today or yesterday) with Baduanjin done
+    var streak = 0;
+    var d = new Date();
+    // allow today to be missing (streak counts up to yesterday)
+    var probe = new Date(d);
+    if (!t.baduanjin) probe.setDate(probe.getDate() - 1);
+    while (true) {
+      var key = probe.getFullYear() + "-" + String(probe.getMonth() + 1).padStart(2, "0") + "-" + String(probe.getDate()).padStart(2, "0");
+      if (all[key] && all[key].baduanjin) { streak++; probe.setDate(probe.getDate() - 1); }
+      else break;
+    }
+    document.getElementById("streak").textContent =
+      streak > 0 ? "Baduanjin streak: " + streak + (streak === 1 ? " day" : " days") + " in a row." : "No Baduanjin streak yet — tick it off today to start one.";
+  }
+
+  // ---- weights UI ----
+  function renderWeights() {
+    var w = getWeights();
+    // stats
+    var latest = w.length ? w[w.length - 1] : null;
+    document.getElementById("statLatest").textContent = latest ? latest.kg.toFixed(2) + " kg" : "—";
+    document.getElementById("statCount").textContent = String(w.length);
+    var changeEl = document.getElementById("statChange");
+    if (w.length >= 2) {
+      var lastDate = new Date(w[w.length - 1].date + "T00:00:00");
+      var target = new Date(lastDate);
+      target.setDate(target.getDate() - 7);
+      var base = null;
+      for (var i = w.length - 1; i >= 0; i--) {
+        if (new Date(w[i].date + "T00:00:00") <= target) { base = w[i]; break; }
+      }
+      if (!base) base = w[0];
+      var diff = latest.kg - base.kg;
+      changeEl.textContent = (diff >= 0 ? "+" : "") + diff.toFixed(2) + " kg";
+      changeEl.style.color = diff >= 0 ? "#16a34a" : "#2563eb";
+    } else {
+      changeEl.textContent = "—";
+      changeEl.style.color = "";
+    }
+    // history table
+    var hist = document.getElementById("history");
+    if (!w.length) {
+      hist.innerHTML = '<p class="empty">No entries yet. Add your first weigh-in above.</p>';
+    } else {
+      var table = document.createElement("table");
+      var thead = document.createElement("thead");
+      thead.innerHTML = "<tr><th>Date</th><th>Weight</th><th></th></tr>";
+      var tbody = document.createElement("tbody");
+      var desc = w.slice().reverse();
+      desc.forEach(function (row) {
+        var tr = document.createElement("tr");
+        var tdD = document.createElement("td"); tdD.textContent = row.date;
+        var tdK = document.createElement("td"); tdK.className = "num"; tdK.textContent = row.kg.toFixed(2) + " kg";
+        var tdX = document.createElement("td");
+        var del = document.createElement("button");
+        del.className = "danger"; del.textContent = "Delete";
+        del.addEventListener("click", function () {
+          setWeights(getWeights().filter(function (r) { return r.date !== row.date; }));
+          renderWeights();
+        });
+        tdX.appendChild(del);
+        tr.appendChild(tdD); tr.appendChild(tdK); tr.appendChild(tdX);
+        tbody.appendChild(tr);
+      });
+      table.appendChild(thead); table.appendChild(tbody);
+      hist.innerHTML = "";
+      hist.appendChild(table);
+    }
+    drawChart(w);
+  }
+
+  function drawChart(w) {
+    var cv = document.getElementById("chart");
+    var ctx = cv.getContext("2d");
+    var W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.font = "12px sans-serif";
+    if (w.length < 2) {
+      ctx.fillStyle = "#9ca3af";
+      ctx.fillText("Log at least two weigh-ins to see the trend line.", 12, 24);
+      return;
+    }
+    var pts = w.slice(-30);
+    var min = Math.min.apply(null, pts.map(function (p) { return p.kg; }));
+    var max = Math.max.apply(null, pts.map(function (p) { return p.kg; }));
+    if (max - min < 0.5) { max = min + 0.5; }
+    var padL = 44, padR = 12, padT = 14, padB = 22;
+    function X(i) { return padL + (W - padL - padR) * (pts.length === 1 ? 0.5 : i / (pts.length - 1)); }
+    function Y(kg) { return padT + (H - padT - padB) * (1 - (kg - min) / (max - min)); }
+    // gridlines + labels
+    ctx.strokeStyle = "#e5e7eb"; ctx.fillStyle = "#6b7280";
+    [min, (min + max) / 2, max].forEach(function (v) {
+      var y = Y(v);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+      ctx.fillText(v.toFixed(1), 6, y + 4);
+    });
+    // line
+    ctx.strokeStyle = "#2563eb"; ctx.lineWidth = 2;
+    ctx.beginPath();
+    pts.forEach(function (p, i) { if (i === 0) ctx.moveTo(X(i), Y(p.kg)); else ctx.lineTo(X(i), Y(p.kg)); });
+    ctx.stroke();
+    // dots
+    ctx.fillStyle = "#2563eb";
+    pts.forEach(function (p, i) { ctx.beginPath(); ctx.arc(X(i), Y(p.kg), 3, 0, Math.PI * 2); ctx.fill(); });
+    // date labels
+    ctx.fillStyle = "#6b7280";
+    ctx.fillText(pts[0].date.slice(5), padL, H - 6);
+    ctx.fillText(pts[pts.length - 1].date.slice(5), W - padR - 34, H - 6);
+  }
+
+  // ---- events ----
+  document.getElementById("wdate").value = todayStr();
+  document.getElementById("addBtn").addEventListener("click", function () {
+    var date = document.getElementById("wdate").value;
+    var kg = parseFloat(document.getElementById("wkg").value);
+    if (!date) { alert("Please pick a date."); return; }
+    if (isNaN(kg) || kg < 20 || kg > 200) { alert("Please enter a weight between 20 and 200 kg."); return; }
+    var w = getWeights();
+    var found = false;
+    w.forEach(function (r) { if (r.date === date) { r.kg = kg; found = true; } });
+    if (!found) w.push({ date: date, kg: kg });
+    setWeights(w);
+    document.getElementById("wkg").value = "";
+    renderWeights();
+  });
+  document.getElementById("clearBtn").addEventListener("click", function () {
+    if (confirm("Delete ALL weight entries and habit history? This cannot be undone.")) {
+      localStorage.removeItem(LS_WEIGHTS);
+      localStorage.removeItem(LS_HABITS);
+      renderHabits();
+      renderWeights();
+    }
+  });
+
+  renderHabits();
+  renderWeights();
+})();
+</script>
+</body>
+</html>
